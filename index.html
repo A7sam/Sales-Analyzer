@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>محلل المبيعات</title>
+<meta name="claude:search" content="محلل مبيعات بالعربي: ترفع ملف Excel ويطلع تقرير مفهوم مع نصائح لزيادة المبيعات. Arabic sales analyzer for Excel files.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light;--bg:#f3f6f7;--card:#fff;--ink:#13262f;--muted:#566a73;--accent:#0f5e78;--line:#cfdbe0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a20;--card:#17262e;--ink:#e6eef1;--muted:#9fb3bc;--accent:#6cc4e0;--line:#2c414b}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a20;--card:#17262e;--ink:#e6eef1;--muted:#9fb3bc;--accent:#6cc4e0;--line:#2c414b}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.8 Tahoma,"Segoe UI",sans-serif}
+main{max-width:40rem;margin:auto;padding:2rem 1rem}
+h1{font-size:2rem;margin:0 0 .5rem}h2{font-size:1.15rem;color:var(--accent);margin:0 0 .4rem}
+p{margin:.4rem 0;color:var(--muted)}
+.drop{display:block;border:2px dashed var(--accent);background:var(--card);padding:1.6rem;text-align:center;border-radius:10px;margin:1.2rem 0 .6rem;cursor:pointer}
+.drop input{display:block;margin:.6rem auto 0;max-width:100%;color:var(--ink)}
+button{font:inherit;background:none;border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:.3rem 1rem;cursor:pointer}
+section{background:var(--card);border-top:1px solid var(--line);padding:1rem;margin-top:1rem}
+ul{margin:0;padding-inline-start:1.2rem}
+details{margin-top:1rem}summary{cursor:pointer;color:var(--accent)}
+details label{display:flex;justify-content:space-between;gap:1rem;margin-top:.5rem}
+select{font:inherit;max-width:60%;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.row{display:grid;grid-template-columns:7rem 1fr 6rem;gap:.5rem;align-items:center;font-size:.9rem;margin-bottom:.4rem}
+.row span{overflow-wrap:anywhere}.bar{height:.8rem;background:var(--accent);border-radius:3px}
+</style>
+</head>
+<body>
+<main>
+<h1>ملف مبيعاتك، بكلام مفهوم</h1>
+<p>اختر ملف Excel ويطلع لك تقرير مع نصائح. التحليل يصير داخل جهازك، وملفك ما يُرفع لأي مكان.</p>
+<label class="drop">اختر ملف المبيعات (xlsx) أو اسحبه هنا<input type="file" id="file" accept=".xlsx"></label>
+<button id="demo">جرّب ببيانات تجريبية</button>
+<p>يقرأ أول ورقة. وإذا ما تعرف على أعمدتك تقدر تختارها بنفسك.</p>
+<div id="map"></div>
+<div id="out" aria-live="polite"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script>
+const NAMES={date:["التاريخ","تاريخ","date"],product:["المنتج","منتج","الصنف","صنف","اسم المادة","product","item"],qty:["الكمية","كمية","العدد","quantity","qty"],price:["سعر الوحدة","السعر","سعر","unit price","price"],total:["الإجمالي","اجمالي","المجموع","المبلغ","قيمة المبيعات","المبيعات","total","amount","sales","revenue"],branch:["الفرع","فرع","المدينة","branch","city"],seller:["البائع","المندوب","الموظف","salesperson","seller"]};
+const DAYS=["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+const $=id=>document.getElementById(id);
+const norm=s=>String(s??"").trim().toLowerCase().replace(/_/g," ").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه");
+const val=v=>v&&typeof v==="object"&&!(v instanceof Date)?(v.result??v.text??(v.richText?v.richText.map(t=>t.text).join(""):null)):v;
+function num(v){if(typeof v==="number")return v;const s=String(v??"").replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g,".").replace(/[^\d.\-]/g,"").replace(/^\.+|\.+$/g,"");return s?Number(s):NaN}
+const money=x=>Math.round(x).toLocaleString("en-US")+" ريال";
+
+function findCols(head){const f={},used=new Set();
+for(const exact of[true,false])for(const k in NAMES){if(k in f)continue;for(const n of NAMES[k].map(norm)){const i=head.findIndex((h,i)=>!used.has(i)&&h&&(exact?norm(h)===n:norm(h).includes(n)));if(i>=0){f[k]=i;used.add(i);break}}}return f}
+
+const clean=v=>typeof v==="string"?v.replace(/[\u200B-\u200F\u061C\uFEFF]/g,"").replace(/\s+/g," ").trim():v;
+function parseDate(x){
+if(x instanceof Date)return isNaN(x)?null:x;
+if(typeof x==="number")return x>30000&&x<60000?new Date(Math.round((x-25569)*864e5)):null;
+const t=String(x??"").replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+let y,m,d,a;
+if(a=t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:[ T].*)?$/))[,y,m,d]=a;
+else if(a=t.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})(?: .*)?$/))[,d,m,y]=a;
+else return null;
+const dt=new Date(Date.UTC(y,m-1,d));
+return y>=2000&&y<=2100&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===+d?dt:null}
+const pct=(v,t)=>(v/t*100).toFixed(1)+"%";
+function analyze(raw,c){
+const width=Math.max(...raw.map(r=>r.length)),seen=new Set();let dupes=0,badDates=0,badSum=0;
+const rows=[];
+raw.forEach((r,i)=>{const row=Array.from({length:width},(_,j)=>clean(r[j])??"");
+if(i){if(row.every(v=>v===""))return;const key=JSON.stringify(row);if(seen.has(key)){dupes++;return}seen.add(key)}rows.push(row)});
+if(!("total"in c)&&!("qty"in c&&"price"in c))throw Error("ما لقيت عمود «الإجمالي»، ولا «الكمية» مع «السعر». تأكد من العناوين في أول صف.");
+let skipped=0;const d=[];
+for(const r of rows.slice(1)){
+if(["product","date"].some(k=>k in c&&/الإجمالي|الاجمالي|المجموع|total/i.test(r[c[k]]??"")))continue;
+const t="total"in c?num(r[c.total]):num(r[c.qty])*num(r[c.price]);
+if(!Number.isFinite(t)){skipped++;continue}
+const o={t};for(const k of["product","branch","seller"])if(k in c)o[k]=String(r[c[k]]||"غير محدد");
+if("date"in c){const dt=parseDate(r[c.date]);if(dt)o.date=dt;else{badDates++;badSum+=t}}
+d.push(o)}
+const total=d.reduce((a,o)=>a+o.t,0);
+if(!(total>0))throw Error("ما لقيت مبيعات صالحة للتحليل في الملف.");
+const group=f=>{const m=new Map;for(const o of d){const k=f(o);if(k!==undefined)m.set(k,(m.get(k)||0)+o.t)}return[...m].sort((a,b)=>b[1]-a[1])};
+const line=([n,v])=>`${n}: ${money(v)} (${pct(v,total)})`;
+const tips=[],S=[["الملخص",[`إجمالي المبيعات ${money(total)} من ${d.length} سطر بيع، ومتوسط السطر ${money(total/d.length)}.`,...(skipped?[`تجاهلت ${skipped} سطر بدون قيمة مقروءة.`]:[]),
+...(dupes?[`تم حذف ${dupes} سطور مكررة بالكامل قبل الحساب. إذا كانت بعضها عمليات بيع حقيقية متشابهة، أضف عمود رقم الفاتورة.`]:[]),
+...(badDates?[`${badDates} سطور تاريخها فاضي أو غير صالح، بقيمة ${money(badSum)}: محسوبة في الإجمالي، ومستبعدة فقط من تحليل الأشهر والأيام.`]:[]),
+"النسب مقربة لمنزلة عشرية واحدة، فقد يختلف مجموعها قليلاً عن 100%."]]];
+if("product"in c){const p=group(o=>o.product),n=Math.max(1,Math.min(3,Math.floor(p.length/2))),top=p.slice(0,n),w=p.length>1?p.slice(-n).reverse():[];
+S.push(["أقوى المنتجات",top.map(line),top]);
+if(w.length)S.push(["أضعف المنتجات",w.map(line)]);
+const k=p.filter(x=>x[0]!=="غير محدد");
+if(k.length>1)tips.push(`جرّب عرض يجمع «${k[0][0]}» مع «${k.at(-1)[0]}».`);
+if(k.length)tips.push(`«${k[0][0]}» هو الأعلى مبيعاً: لا تخليه ينقطع، واعرضه بمكان واضح.`);
+if(p.length>2&&p[0][0]!=="غير محدد"&&p[0][1]/total>.4)tips.push("اعتمادك على منتج واحد كبير، حاول تقوي منتجات ثانية.")}
+const dated=d.filter(o=>o.date);
+if(dated.length){const m=group(o=>o.date?.toISOString().slice(0,7)),days=group(o=>o.date?.getUTCDay());
+const l=[`أعلى شهر ${m[0][0]} بمبيعات ${money(m[0][1])}.`];
+if(m.length>1)l.push(`أقل شهر ${m.at(-1)[0]} بمبيعات ${money(m.at(-1)[1])} (تأكد أنه شهر مكتمل).`);
+if(days.length>1){const a=DAYS[days[0][0]],b=DAYS[days.at(-1)[0]];l.push(`أقوى يوم ${a}، وأضعف يوم ${b}.`);tips.push(`سوّ عرض خاص يوم ${b}، وزود المخزون يوم ${a}.`)}
+S.push(["المبيعات عبر الوقت",l,[...m].sort((a,b)=>a[0].localeCompare(b[0]))])}
+for(const[k,title]of[["branch","الفروع"],["seller","البائعين"]])if(k in c){const g=group(o=>o[k]);S.push([title,g.map(line)]);const q=g.filter(x=>x[0]!=="غير محدد");if(q.length>1)tips.push(k==="branch"?`شوف وش يميز «${q[0][0]}» وطبقه في «${q.at(-1)[0]}».`:`خل «${q[0][0]}» يشارك أسلوبه مع «${q.at(-1)[0]}».`)}
+tips.push("اقترح منتج مكمل عند الدفع، وتابع عملاءك السابقين بعروض.");
+const top=[],ym=o=>o.date.toISOString().slice(0,7),ms=[...new Set(dated.map(ym))].sort();
+if(ms.length>1){const[a,b]=ms.slice(-2);for(const[k,word]of[["product","المنتج"],["branch","الفرع"]]){if(!(k in c))continue;let worst;
+for(const name of new Set(dated.map(o=>o[k]))){if(name==="غير محدد")continue;const sum=m=>dated.filter(o=>o[k]===name&&ym(o)===m).reduce((x,o)=>x+o.t,0),prev=sum(a),drop=prev-sum(b);if(drop>0&&(!worst||drop>worst.drop))worst={name,drop,prev}}
+if(worst)top.push(`مبيعات ${word} «${worst.name}» نزلت ${money(worst.drop)} (${pct(worst.drop,worst.prev)}) من شهر ${a} إلى ${b}: راجع السبب، وتأكد أن الشهر مكتمل.`)}}
+top.push(...tips.splice(0,3-top.length));S.splice(1,0,["أهم 3 أشياء تسويها",top]);
+S.push(["نصائح لزيادة المبيعات",tips]);return S}
+
+function el(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e}
+const LABELS={total:"المبلغ الإجمالي",qty:"الكمية",price:"سعر الوحدة",date:"التاريخ",product:"المنتج",branch:"الفرع",seller:"البائع"};
+function chart(data){const box=el("div"),max=Math.max(...data.map(x=>x[1]),1);
+for(const[n,v]of data){const row=el("div"),track=el("div"),bar=el("div");row.className="row";bar.className="bar";bar.style.width=Math.max(0,v/max*100)+"%";track.append(bar);row.append(el("span",n),track,el("span",money(v)));box.append(row)}return box}
+function render(rows,c){const out=$("out");out.textContent="";
+try{for(const[title,lines,data]of analyze(rows,c)){const s=el("section"),u=el("ul");lines.forEach(l=>u.append(el("li",l)));s.append(el("h2",title));if(data)s.append(chart(data));s.append(u);out.append(s)}}catch(e){out.append(el("p",e.message))}}
+function show(all){
+const start=Math.max(0,all.slice(0,10).findIndex(r=>r.filter(v=>typeof v==="string"&&v.trim()).length>1)),rows=all.slice(start),c=findCols(Array.from(rows[0]||[],clean));
+const box=el("details");box.open=!("total"in c||("qty"in c&&"price"in c));
+box.append(el("summary","تعديل الأعمدة (إذا ما تعرف عليها صح)"),el("p","حدد «المبلغ الإجمالي»، أو «الكمية» مع «سعر الوحدة»."));
+for(const k in LABELS){const label=el("label"),sel=el("select");sel.append(new Option("لا يوجد",""));
+Array.from(rows[0]||[],clean).forEach((h,i)=>sel.append(new Option(h??("عمود "+(i+1)),i)));
+sel.value=k in c?c[k]:"";sel.onchange=()=>{if(sel.value==="")delete c[k];else c[k]=Number(sel.value);render(rows,c)};
+label.append(el("span",LABELS[k]),sel);box.append(label)}
+$("map").textContent="";$("map").append(box);render(rows,c)}
+async function load(file){if(!file)return;
+try{const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());const rows=[];
+wb.worksheets[0].eachRow(r=>rows.push(Array.from(r.values).slice(1).map(val)));show(rows)}
+catch(e){$("map").textContent="";$("out").textContent="ما قدرت أقرأ الملف. تأكد أنه بصيغة xlsx وغير محمي بكلمة سر."}}
+$("file").onchange=e=>load(e.target.files[0]);
+addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+$("demo").onclick=()=>{const P=[["قهوة",15],["تمر",30],["كيك",20],["عصير",12],["شاي",8]],rows=[["التاريخ","المنتج","الكمية","السعر","الفرع"]];
+for(let i=0;i<120;i++){const[n,p]=P[(i*i+i*3)%11%5];rows.push([new Date(Date.UTC(2026,9,1+i*7%61)),n,1+i*5%8,p,i%3?"الفرع الأول":"الفرع الثاني"])}show(rows)};
+</script>
+</body>
+</html>
