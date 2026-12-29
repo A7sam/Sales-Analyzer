@@ -21,3 +21,9 @@ python sales_analyzer.py sales_test.xlsx
 أول ورقة فيها عمود «الإجمالي»، أو «الكمية» و«السعر». وأعمدة اختيارية: التاريخ، المنتج، الفرع، البائع.
 
 ملف `sales_test.xlsx` بيانات تجريبية.
+
+## صور (بيانات تجريبية)
+
+![الملخص](images/1-summary.png)
+![المنتجات](images/2-products.png)
+![الأشهر](images/3-months.png)
